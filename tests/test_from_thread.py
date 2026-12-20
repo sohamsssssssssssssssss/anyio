@@ -41,18 +41,22 @@ class TestRunAsyncFromThread:
 
     def test_run_sync_from_thread_pooling(self):
         async def main():
-            thread_ids = set()
+            workers = set()
             for _ in range(5):
-                thread_ids.add(await to_thread.run_sync(threading.get_ident))
+                workers.add(await to_thread.run_sync(threading.current_thread))
 
             # Expects that all the work has been done in the same worker thread
-            assert len(thread_ids) == 1
-            assert thread_ids.pop() != threading.get_ident()
+            assert len(workers) == 1
+            worker = workers.pop()
+            assert worker.ident != threading.get_ident()
             assert threading.active_count() == initial_count + 1
+            return worker
 
-        # The thread should not exist after the event loop has been closed
         initial_count = threading.active_count()
-        run(main, backend='asyncio')
+        worker = run(main, backend='asyncio')
+        # Loop shutdown signals the worker to exit but does not wait for it.
+        worker.join(timeout=5)
+        assert not worker.is_alive()
         assert threading.active_count() == initial_count
 
     async def test_run_async_from_thread_exception(self):
