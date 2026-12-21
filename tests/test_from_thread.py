@@ -43,16 +43,18 @@ class TestRunAsyncFromThread:
         async def main():
             thread_ids = set()
             for _ in range(5):
-                thread_ids.add(await to_thread.run_sync(threading.get_ident))
+                worker = await to_thread.run_sync(threading.current_thread)
+                thread_ids.add(worker.ident)
 
             # Expects that all the work has been done in the same worker thread
             assert len(thread_ids) == 1
             assert thread_ids.pop() != threading.get_ident()
             assert threading.active_count() == initial_count + 1
+            return worker
 
         # The thread should not exist after the event loop has been closed
         initial_count = threading.active_count()
-        run(main, backend='asyncio')
+        run(main, backend='asyncio').join()
         assert threading.active_count() == initial_count
 
     async def test_run_async_from_thread_exception(self):
@@ -96,7 +98,9 @@ class TestRunAsyncFromThread:
         async def foo():
             pass
 
-        exc = pytest.raises(RuntimeError, from_thread.run, foo)
+        with pytest.raises(RuntimeError) as exc:
+            from_thread.run(foo)
+
         exc.match('This function can only be run from an AnyIO worker thread')
 
 
@@ -215,8 +219,10 @@ class TestBlockingPortal:
         with start_blocking_portal(anyio_backend_name, anyio_backend_options) as portal:
             pass
 
-        pytest.raises(RuntimeError, portal.call, threading.get_ident).\
-            match('This portal is not running')
+        with pytest.raises(RuntimeError) as exc:
+            portal.call(threading.get_ident)
+
+        exc.match('This portal is not running')
 
     def test_start_task_soon(self, anyio_backend_name, anyio_backend_options):
         async def event_waiter():
