@@ -43,16 +43,18 @@ class TestRunAsyncFromThread:
         async def main():
             thread_ids = set()
             for _ in range(5):
-                thread_ids.add(await to_thread.run_sync(threading.get_ident))
+                worker = await to_thread.run_sync(threading.current_thread)
+                thread_ids.add(worker.ident)
 
             # Expects that all the work has been done in the same worker thread
             assert len(thread_ids) == 1
             assert thread_ids.pop() != threading.get_ident()
             assert threading.active_count() == initial_count + 1
+            return worker
 
         # The thread should not exist after the event loop has been closed
         initial_count = threading.active_count()
-        run(main, backend='asyncio')
+        run(main, backend='asyncio').join()
         assert threading.active_count() == initial_count
 
     async def test_run_async_from_thread_exception(self):
